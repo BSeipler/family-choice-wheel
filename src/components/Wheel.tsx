@@ -11,6 +11,8 @@ type Props = {
   slices: WheelSlice[]
   rotation: number
   spinning: boolean
+  canSpin: boolean
+  onSpin: () => void
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
@@ -35,7 +37,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number,
   return lines
 }
 
-export function Wheel({ slices, rotation, spinning }: Props) {
+export function Wheel({ slices, rotation, spinning, canSpin, onSpin }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -125,6 +127,17 @@ export function Wheel({ slices, rotation, spinning }: Props) {
     <div className="wheel-stage">
       <div className="wheel-pointer" aria-hidden="true" />
       <canvas ref={canvasRef} className={`wheel-canvas${spinning ? ' is-spinning' : ''}`} />
+      {slices.length > 0 && (
+        <button
+          type="button"
+          className={`wheel-hub${spinning ? ' is-spinning' : ''}`}
+          aria-label={spinning ? 'Spinning' : 'Spin the wheel'}
+          disabled={!canSpin}
+          onClick={onSpin}
+        >
+          Spin
+        </button>
+      )}
     </div>
   )
 }

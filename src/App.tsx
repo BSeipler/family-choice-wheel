@@ -183,7 +183,13 @@ export default function App() {
       {tab === 'tonight' && (
         <div className="tonight">
           <section className="wheel-col">
-            <Wheel slices={slices} rotation={rotation} spinning={spinning} />
+            <Wheel
+              slices={slices}
+              rotation={rotation}
+              spinning={spinning}
+              canSpin={canSpin}
+              onSpin={() => void onSpin()}
+            />
             <button type="button" className="spin-btn" disabled={!canSpin} onClick={() => void onSpin()}>
               {spinning ? 'Spinning…' : 'Spin'}
             </button>
