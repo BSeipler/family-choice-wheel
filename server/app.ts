@@ -46,8 +46,15 @@ function rowBlocksMovie(
   since: number,
 ): 'picked' | 'watched' | null {
   const titleKey = normalizeTitle(title)
+  const watchedSomethingElse =
+    row.watchedTmdbId != null &&
+    row.watchedTitle != null &&
+    !sameMovie(row.tmdbId, row.title, row.watchedTmdbId, row.watchedTitle)
+  // The wheel pick was not watched, so it can be nominated again.
   const picked =
-    row.pickedAt >= since && (row.tmdbId === tmdbId || normalizeTitle(row.title) === titleKey)
+    !watchedSomethingElse &&
+    row.pickedAt >= since &&
+    (row.tmdbId === tmdbId || normalizeTitle(row.title) === titleKey)
   const watchedAt = row.wonAt ?? row.pickedAt
   const watched =
     row.watchedTmdbId != null &&

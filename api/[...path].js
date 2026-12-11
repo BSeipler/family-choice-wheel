@@ -337,7 +337,8 @@ function sameMovie(tmdbId, title, otherId, otherTitle) {
 }
 function rowBlocksMovie(row, tmdbId, title, since) {
   const titleKey = normalizeTitle(title);
-  const picked = row.pickedAt >= since && (row.tmdbId === tmdbId || normalizeTitle(row.title) === titleKey);
+  const watchedSomethingElse = row.watchedTmdbId != null && row.watchedTitle != null && !sameMovie(row.tmdbId, row.title, row.watchedTmdbId, row.watchedTitle);
+  const picked = !watchedSomethingElse && row.pickedAt >= since && (row.tmdbId === tmdbId || normalizeTitle(row.title) === titleKey);
   const watchedAt = row.wonAt ?? row.pickedAt;
   const watched = row.watchedTmdbId != null && row.watchedTitle != null && watchedAt >= since && (row.watchedTmdbId === tmdbId || normalizeTitle(row.watchedTitle) === titleKey);
   if (picked) return "picked";
