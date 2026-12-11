@@ -4,6 +4,10 @@
     {
       "source": "/api/people/:id",
       "destination": "/api/people?id=:id"
+    },
+    {
+      "source": "/api/history/:id",
+      "destination": "/api/history?id=:id"
     }
   ]
 }

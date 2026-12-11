@@ -343,6 +343,47 @@ h2 {
   flex: none;
 }
 
+.history-list li {
+  flex-wrap: wrap;
+}
+
+.history-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-actions,
+.watched-editor {
+  flex: 1 0 100%;
+}
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-actions button {
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+
+.watched-note {
+  margin: 4px 0 0;
+}
+
+.watched-editor {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.watched-editor .search-results {
+  max-height: 280px;
+  overflow: auto;
+  margin-bottom: 0;
+}
+
 .search-row,
 .inline-form,
 .selected-actions {

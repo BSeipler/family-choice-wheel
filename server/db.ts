@@ -90,9 +90,26 @@ export async function ensureSchema(): Promise<void> {
       person_id TEXT NOT NULL,
       wheel_id TEXT NOT NULL,
       picked_at INTEGER NOT NULL,
-      won_at INTEGER
+      won_at INTEGER,
+      watched_tmdb_id INTEGER,
+      watched_title TEXT,
+      watched_poster_path TEXT,
+      watched_certification TEXT
     )
   `)
+  for (const statement of [
+    'ALTER TABLE history ADD COLUMN watched_tmdb_id INTEGER',
+    'ALTER TABLE history ADD COLUMN watched_title TEXT',
+    'ALTER TABLE history ADD COLUMN watched_poster_path TEXT',
+    'ALTER TABLE history ADD COLUMN watched_certification TEXT',
+  ]) {
+    try {
+      await sqlClient.execute(statement)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (!/duplicate column|already exists/i.test(message)) throw err
+    }
+  }
   await sqlClient.execute(`
     INSERT OR IGNORE INTO settings (id, tmdb_api_key, watch_region)
     VALUES ('default', '', 'US')

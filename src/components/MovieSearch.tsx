@@ -108,7 +108,8 @@ export function MovieSearch({ apiKey, watchRegion, wheelId, people, defaultPerso
         setMessage(err.body.error)
         if (err.body.pickedAt) {
           const when = new Date(err.body.pickedAt).toLocaleDateString()
-          setMessage(`${err.body.error} ${err.body.personName ?? ''} picked it on ${when}.`.replace(/\s+/g, ' '))
+          const who = err.body.personName ?? 'someone'
+          setMessage(`${err.body.error.replace(/\.$/, '')} (${who}, ${when}).`)
         }
       } else {
         setMessage(err instanceof Error ? err.message : 'Could not add movie')

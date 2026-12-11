@@ -220,8 +220,16 @@ export default function App() {
 
       {tab === 'history' && (
         <section className="panel">
-          <h2>Winners</h2>
-          <HistoryPanel history={state.history} people={people} />
+          <h2>What we watched</h2>
+          <p className="muted">
+            The wheel still picks whose movie wins. If you watched something else, change that night here.
+          </p>
+          <HistoryPanel
+            history={state.history}
+            people={people}
+            apiKey={state.settings.tmdbApiKey}
+            onChanged={refresh}
+          />
         </section>
       )}
 

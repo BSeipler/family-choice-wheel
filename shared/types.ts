@@ -42,6 +42,11 @@ export type HistoryRow = {
   wheelId: WheelId
   pickedAt: number
   wonAt: number | null
+  /** Set when the family watched a different movie than the one the wheel landed on. */
+  watchedTmdbId: number | null
+  watchedTitle: string | null
+  watchedPosterPath: string | null
+  watchedCertification: string | null
 }
 
 export type Settings = {

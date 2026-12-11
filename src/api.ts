@@ -99,6 +99,30 @@ export async function addPick(input: AddPickInput): Promise<void> {
   await parse(res)
 }
 
+export type WatchedChange = {
+  removedTitle: string | null
+  restoredTitle: string | null
+}
+
+export async function setWatchedMovie(
+  historyId: string,
+  movie: {
+    tmdbId: number
+    title: string
+    posterPath: string | null
+    certification: string | null
+    confirmUnrated?: boolean
+  } | null,
+): Promise<WatchedChange> {
+  const res = await fetch(`/api/history?id=${encodeURIComponent(historyId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(movie ?? { clear: true }),
+  })
+  const data = await parse<{ ok: boolean; removedTitle: string | null; restoredTitle: string | null }>(res)
+  return { removedTitle: data.removedTitle, restoredTitle: data.restoredTitle }
+}
+
 export async function spinWheel(wheelId: WheelId): Promise<SpinResult> {
   const res = await fetch('/api/spin', {
     method: 'POST',

@@ -35,4 +35,8 @@ export const history = sqliteTable('history', {
   wheelId: text('wheel_id').notNull(),
   pickedAt: integer('picked_at').notNull(),
   wonAt: integer('won_at'),
+  watchedTmdbId: integer('watched_tmdb_id'),
+  watchedTitle: text('watched_title'),
+  watchedPosterPath: text('watched_poster_path'),
+  watchedCertification: text('watched_certification'),
 })

@@ -207,7 +207,11 @@ var history = sqliteTable("history", {
   personId: text("person_id").notNull(),
   wheelId: text("wheel_id").notNull(),
   pickedAt: integer("picked_at").notNull(),
-  wonAt: integer("won_at")
+  wonAt: integer("won_at"),
+  watchedTmdbId: integer("watched_tmdb_id"),
+  watchedTitle: text("watched_title"),
+  watchedPosterPath: text("watched_poster_path"),
+  watchedCertification: text("watched_certification")
 });
 
 // server/db.ts
@@ -290,9 +294,26 @@ async function ensureSchema() {
       person_id TEXT NOT NULL,
       wheel_id TEXT NOT NULL,
       picked_at INTEGER NOT NULL,
-      won_at INTEGER
+      won_at INTEGER,
+      watched_tmdb_id INTEGER,
+      watched_title TEXT,
+      watched_poster_path TEXT,
+      watched_certification TEXT
     )
   `);
+  for (const statement of [
+    "ALTER TABLE history ADD COLUMN watched_tmdb_id INTEGER",
+    "ALTER TABLE history ADD COLUMN watched_title TEXT",
+    "ALTER TABLE history ADD COLUMN watched_poster_path TEXT",
+    "ALTER TABLE history ADD COLUMN watched_certification TEXT"
+  ]) {
+    try {
+      await sqlClient.execute(statement);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!/duplicate column|already exists/i.test(message)) throw err;
+    }
+  }
   await sqlClient.execute(`
     INSERT OR IGNORE INTO settings (id, tmdb_api_key, watch_region)
     VALUES ('default', '', 'US')
@@ -307,6 +328,52 @@ function newId() {
 }
 function normalizeTitle(title) {
   return title.trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
+}
+function sameMovie(tmdbId, title, otherId, otherTitle) {
+  if (tmdbId === otherId) return true;
+  const left = normalizeTitle(title);
+  const right = normalizeTitle(otherTitle);
+  return left.length > 0 && left === right;
+}
+function rowBlocksMovie(row, tmdbId, title, since) {
+  const titleKey = normalizeTitle(title);
+  const picked = row.pickedAt >= since && (row.tmdbId === tmdbId || normalizeTitle(row.title) === titleKey);
+  const watchedAt = row.wonAt ?? row.pickedAt;
+  const watched = row.watchedTmdbId != null && row.watchedTitle != null && watchedAt >= since && (row.watchedTmdbId === tmdbId || normalizeTitle(row.watchedTitle) === titleKey);
+  if (picked) return "picked";
+  if (watched) return "watched";
+  return null;
+}
+async function takeOffWheel(db2, wheelId, tmdbId, title) {
+  const entryRows = await db2.select().from(entries).where(eq(entries.wheelId, wheelId));
+  const match = entryRows.find((row) => sameMovie(tmdbId, title, row.tmdbId, row.title));
+  if (!match) return null;
+  await db2.delete(entries).where(eq(entries.id, match.id));
+  return match.title;
+}
+async function putBackOnWheel(db2, wheelId, tmdbId, title) {
+  const historyRows = await db2.select().from(history).where(eq(history.wheelId, wheelId));
+  const candidates = historyRows.filter((row) => row.wonAt == null && sameMovie(tmdbId, title, row.tmdbId, row.title)).sort((a, b) => b.pickedAt - a.pickedAt);
+  const onWheel = await db2.select().from(entries).where(eq(entries.wheelId, wheelId));
+  if (onWheel.some((row) => sameMovie(tmdbId, title, row.tmdbId, row.title))) return null;
+  for (const nomination of candidates) {
+    const latest = historyRows.filter((row) => row.personId === nomination.personId).sort((a, b) => b.pickedAt - a.pickedAt)[0];
+    if (!latest || latest.id !== nomination.id) continue;
+    if (onWheel.some((row) => row.personId === nomination.personId)) continue;
+    await db2.insert(entries).values({
+      id: newId(),
+      wheelId,
+      personId: nomination.personId,
+      tmdbId: nomination.tmdbId,
+      title: nomination.title,
+      posterPath: nomination.posterPath,
+      certification: nomination.certification,
+      watchProviders: null,
+      addedAt: Date.now()
+    });
+    return nomination.title;
+  }
+  return null;
 }
 function parseWheelId(value) {
   if (typeof value === "string" && WHEELS.has(value)) {
@@ -353,7 +420,11 @@ function toHistory(row) {
     personId: row.personId,
     wheelId: row.wheelId,
     pickedAt: row.pickedAt,
-    wonAt: row.wonAt
+    wonAt: row.wonAt,
+    watchedTmdbId: row.watchedTmdbId,
+    watchedTitle: row.watchedTitle,
+    watchedPosterPath: row.watchedPosterPath,
+    watchedCertification: row.watchedCertification
   };
 }
 function fail(status, body) {
@@ -540,18 +611,15 @@ app.post("/api/entries", async (c) => {
   }
   const since = Date.now() - YEAR_MS;
   const historyRows = await db2.select().from(history);
-  const cooldown = historyRows.find((row) => {
-    if (row.pickedAt < since) return false;
-    if (row.tmdbId === tmdbId) return true;
-    return normalizeTitle(row.title) === normalizeTitle(title);
-  });
-  if (cooldown) {
-    const picker = (await db2.select().from(people).where(eq(people.id, cooldown.personId)))[0];
+  const cooldown = historyRows.map((row) => ({ row, kind: rowBlocksMovie(row, tmdbId, title, since) })).find((item) => item.kind);
+  if (cooldown?.kind) {
+    const picker = (await db2.select().from(people).where(eq(people.id, cooldown.row.personId)))[0];
+    const when = cooldown.kind === "watched" ? cooldown.row.wonAt ?? cooldown.row.pickedAt : cooldown.row.pickedAt;
     fail(400, {
-      error: `${title} was already picked in the last year.`,
+      error: cooldown.kind === "watched" ? `${title} was already watched in the last year.` : `${title} was already picked in the last year.`,
       code: "COOLDOWN",
       personName: picker?.name ?? "someone",
-      pickedAt: cooldown.pickedAt
+      pickedAt: when
     });
   }
   const now = Date.now();
@@ -648,6 +716,80 @@ app.post("/api/spin", async (c) => {
   };
   return c.json(result);
 });
+function historyIdFrom(c) {
+  return (c.req.param("id") || c.req.query("id") || "").trim();
+}
+async function updateWatched(c) {
+  await ensureSchema();
+  const id = historyIdFrom(c);
+  if (!id) fail(400, { error: "History id is required." });
+  const body = await c.req.json().catch(() => ({}));
+  const db2 = await getDb();
+  const rows = await db2.select().from(history).where(eq(history.id, id));
+  const row = rows[0];
+  if (!row) fail(404, { error: "That night was not found.", code: "NOT_FOUND" });
+  if (!row.wonAt) fail(400, { error: "Only a movie the wheel landed on can be changed." });
+  const clearing = body.clear === true || typeof body.tmdbId === "number" && sameMovie(body.tmdbId, body.title ?? "", row.tmdbId, row.title);
+  let tmdbId = 0;
+  let title = "";
+  let posterPath = null;
+  let certification = null;
+  if (!clearing) {
+    tmdbId = body.tmdbId ?? 0;
+    title = body.title?.trim() ?? "";
+    if (!tmdbId || !title) fail(400, { error: "Choose the movie you actually watched." });
+    posterPath = body.posterPath ?? null;
+    certification = body.certification ?? null;
+    if (isBlockedRating(certification)) {
+      fail(400, {
+        error: `${title} is rated ${certification}, which is above PG-13.`,
+        code: "RATING_BLOCKED",
+        certification
+      });
+    }
+    if (isMissingRating(certification) && !body.confirmUnrated) {
+      fail(400, {
+        error: `${title} has no US rating on file. Confirm if you still want to record it.`,
+        code: "RATING_MISSING",
+        certification
+      });
+    }
+    if (certification && !isMissingRating(certification) && !isAllowedRating(certification)) {
+      fail(400, {
+        error: `${title} is rated ${certification}, which is above PG-13.`,
+        code: "RATING_BLOCKED",
+        certification
+      });
+    }
+    if (row.watchedTmdbId === tmdbId) {
+      return c.json({ ok: true, removedTitle: null, restoredTitle: null });
+    }
+  }
+  let restoredTitle = null;
+  if (row.watchedTmdbId != null && row.watchedTitle) {
+    restoredTitle = await putBackOnWheel(db2, row.wheelId, row.watchedTmdbId, row.watchedTitle);
+  }
+  let removedTitle = null;
+  if (clearing) {
+    await db2.update(history).set({
+      watchedTmdbId: null,
+      watchedTitle: null,
+      watchedPosterPath: null,
+      watchedCertification: null
+    }).where(eq(history.id, id));
+  } else {
+    removedTitle = await takeOffWheel(db2, row.wheelId, tmdbId, title);
+    await db2.update(history).set({
+      watchedTmdbId: tmdbId,
+      watchedTitle: title,
+      watchedPosterPath: posterPath,
+      watchedCertification: certification
+    }).where(eq(history.id, id));
+  }
+  return c.json({ ok: true, removedTitle, restoredTitle });
+}
+app.patch("/api/history", updateWatched);
+app.patch("/api/history/:id", updateWatched);
 var app_default = app;
 
 // server/vercel.ts
