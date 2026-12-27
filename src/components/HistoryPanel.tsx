@@ -7,7 +7,7 @@ import { WatchedEditor } from './WatchedEditor.tsx'
 type Props = {
   history: HistoryRow[]
   people: Person[]
-  apiKey: string
+  tmdbConfigured: boolean
   onChanged: () => Promise<void>
 }
 
@@ -33,7 +33,7 @@ function changeNote(change: WatchedChange): string | null {
   return parts.length > 0 ? parts.join(' ') : null
 }
 
-export function HistoryPanel({ history, people, apiKey, onChanged }: Props) {
+export function HistoryPanel({ history, people, tmdbConfigured, onChanged }: Props) {
   const wins = history.filter((row) => row.wonAt).sort((a, b) => (b.wonAt ?? 0) - (a.wonAt ?? 0))
   const [editingId, setEditingId] = useState<string | null>(null)
   const [revertingId, setRevertingId] = useState<string | null>(null)
@@ -105,7 +105,7 @@ export function HistoryPanel({ history, people, apiKey, onChanged }: Props) {
               {editing ? (
                 <WatchedEditor
                   historyId={row.id}
-                  apiKey={apiKey}
+                  tmdbConfigured={tmdbConfigured}
                   onCancel={() => setEditingId(null)}
                   onSaved={applyChange}
                 />

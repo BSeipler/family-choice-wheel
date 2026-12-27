@@ -1,6 +1,6 @@
 import type { ApiErrorBody, AppState, Person, SpinResult, WheelId } from '../shared/types.ts'
 
-async function parse<T>(res: Response): Promise<T> {
+export async function parseJson<T>(res: Response): Promise<T> {
   const data: unknown = await res.json()
   if (!res.ok) {
     const body = data as ApiErrorBody
@@ -28,7 +28,7 @@ export async function login(password: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   })
-  await parse(res)
+  await parseJson(res)
 }
 
 export async function logout(): Promise<void> {
@@ -37,16 +37,19 @@ export async function logout(): Promise<void> {
 
 export async function fetchState(): Promise<AppState> {
   const res = await fetch('/api/state')
-  return parse<AppState>(res)
+  return parseJson<AppState>(res)
 }
 
-export async function saveSettings(tmdbApiKey: string, watchRegion: string): Promise<void> {
+export async function saveSettings(watchRegion: string, tmdbApiKey?: string): Promise<void> {
   const res = await fetch('/api/settings', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tmdbApiKey, watchRegion }),
+    body: JSON.stringify({
+      watchRegion,
+      ...(tmdbApiKey?.trim() ? { tmdbApiKey: tmdbApiKey.trim() } : {}),
+    }),
   })
-  await parse(res)
+  await parseJson(res)
 }
 
 export async function addPerson(name: string, color: string): Promise<Person> {
@@ -55,7 +58,7 @@ export async function addPerson(name: string, color: string): Promise<Person> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, color }),
   })
-  return parse<Person>(res)
+  return parseJson<Person>(res)
 }
 
 function personUrl(id: string): string {
@@ -68,12 +71,12 @@ export async function updatePerson(id: string, patch: { name?: string; color?: s
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   })
-  return parse<Person>(res)
+  return parseJson<Person>(res)
 }
 
 export async function removePerson(id: string): Promise<void> {
   const res = await fetch(personUrl(id), { method: 'DELETE' })
-  await parse(res)
+  await parseJson(res)
 }
 
 export type AddPickInput = {
@@ -96,7 +99,7 @@ export async function addPick(input: AddPickInput): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
-  await parse(res)
+  await parseJson(res)
 }
 
 export type WatchedChange = {
@@ -119,7 +122,7 @@ export async function setWatchedMovie(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(movie ?? { clear: true }),
   })
-  const data = await parse<{ ok: boolean; removedTitle: string | null; restoredTitle: string | null }>(res)
+  const data = await parseJson<{ ok: boolean; removedTitle: string | null; restoredTitle: string | null }>(res)
   return { removedTitle: data.removedTitle, restoredTitle: data.restoredTitle }
 }
 
@@ -129,5 +132,5 @@ export async function spinWheel(wheelId: WheelId): Promise<SpinResult> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ wheelId }),
   })
-  return parse<SpinResult>(res)
+  return parseJson<SpinResult>(res)
 }

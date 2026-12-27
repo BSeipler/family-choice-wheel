@@ -17,6 +17,8 @@ import type {
 import { clearSession, passwordMatches, readSession, writeSession } from './auth.ts'
 import { ensureSchema, getDb } from './db.ts'
 import { entries, history, people, settings } from './schema.ts'
+import { resolveTmdbApiKey, tmdbIsConfigured, tmdbKeyManagedByServer } from './tmdb-key.ts'
+import { getMovieDetails, searchMovies } from './tmdb.ts'
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 
@@ -236,7 +238,8 @@ app.get('/api/state', async (c) => {
   const setting = settingRows[0]
   const state: AppState = {
     settings: {
-      tmdbApiKey: setting?.tmdbApiKey ?? '',
+      tmdbConfigured: await tmdbIsConfigured(db),
+      tmdbKeyManagedByServer: tmdbKeyManagedByServer(),
       watchRegion: setting?.watchRegion ?? 'US',
     },
     people: peopleRows.map(toPerson).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
@@ -251,14 +254,61 @@ app.put('/api/settings', async (c) => {
   await ensureSchema()
   const body = await c.req.json<{ tmdbApiKey?: string; watchRegion?: string }>()
   const db = await getDb()
-  await db
-    .update(settings)
-    .set({
-      tmdbApiKey: body.tmdbApiKey ?? '',
-      watchRegion: (body.watchRegion ?? 'US').toUpperCase(),
-    })
-    .where(eq(settings.id, 'default'))
+  const patch: { watchRegion: string; tmdbApiKey?: string } = {
+    watchRegion: (body.watchRegion ?? 'US').toUpperCase(),
+  }
+  if (!tmdbKeyManagedByServer()) {
+    const nextKey = body.tmdbApiKey?.trim()
+    if (nextKey) patch.tmdbApiKey = nextKey
+  }
+  await db.update(settings).set(patch).where(eq(settings.id, 'default'))
   return c.json({ ok: true })
+})
+
+app.get('/api/tmdb/search', async (c) => {
+  await ensureSchema()
+  const query = c.req.query('q')?.trim() ?? ''
+  if (query.length < 2) {
+    return c.json({ results: [] as Awaited<ReturnType<typeof searchMovies>> })
+  }
+  const db = await getDb()
+  const apiKey = await resolveTmdbApiKey(db)
+  if (!apiKey) {
+    return c.json({ error: 'TMDB is not configured on the server.', code: 'INCOMPLETE' } satisfies ApiErrorBody, 503)
+  }
+  try {
+    const results = await searchMovies(apiKey, query)
+    return c.json({ results })
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : 'TMDB search failed.' } satisfies ApiErrorBody,
+      502,
+    )
+  }
+})
+
+app.get('/api/tmdb/movie/:id/details', async (c) => {
+  await ensureSchema()
+  const tmdbId = Number(c.req.param('id'))
+  if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+    return c.json({ error: 'Invalid movie id.' } satisfies ApiErrorBody, 400)
+  }
+  const db = await getDb()
+  const [settingRows] = await Promise.all([db.select().from(settings).where(eq(settings.id, 'default'))])
+  const region = (c.req.query('region')?.trim() || settingRows[0]?.watchRegion || 'US').toUpperCase()
+  const apiKey = await resolveTmdbApiKey(db)
+  if (!apiKey) {
+    return c.json({ error: 'TMDB is not configured on the server.', code: 'INCOMPLETE' } satisfies ApiErrorBody, 503)
+  }
+  try {
+    const details = await getMovieDetails(apiKey, tmdbId, region)
+    return c.json(details)
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : 'TMDB request failed.' } satisfies ApiErrorBody,
+      502,
+    )
+  }
 })
 
 app.post('/api/people', async (c) => {

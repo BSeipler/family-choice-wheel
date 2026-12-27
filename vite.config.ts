@@ -30,6 +30,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   if (env.TURSO_DATABASE_URL) process.env.TURSO_DATABASE_URL = env.TURSO_DATABASE_URL
   if (env.TURSO_AUTH_TOKEN) process.env.TURSO_AUTH_TOKEN = env.TURSO_AUTH_TOKEN
+  if (env.TMDB_API_KEY) process.env.TMDB_API_KEY = env.TMDB_API_KEY
 
   return {
     plugins: [react(), apiPlugin()],

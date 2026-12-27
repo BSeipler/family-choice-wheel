@@ -50,7 +50,10 @@ export type HistoryRow = {
 }
 
 export type Settings = {
-  tmdbApiKey: string
+  /** True when a TMDB key is available on the server (env or stored setting). */
+  tmdbConfigured: boolean
+  /** When true, the key comes from TMDB_API_KEY and cannot be changed in the UI. */
+  tmdbKeyManagedByServer: boolean
   watchRegion: string
 }
 

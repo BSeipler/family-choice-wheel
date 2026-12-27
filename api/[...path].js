@@ -7,7 +7,7 @@ var __export = (target, all) => {
 // server/app.ts
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq as eq2, and, isNull } from "drizzle-orm";
 
 // shared/calendar.ts
 function wheelIdForDate(date = /* @__PURE__ */ new Date()) {
@@ -320,6 +320,102 @@ async function ensureSchema() {
   `);
 }
 
+// server/tmdb-key.ts
+import { eq } from "drizzle-orm";
+function tmdbKeyFromEnv() {
+  return process.env.TMDB_API_KEY?.trim() ?? "";
+}
+function tmdbKeyManagedByServer() {
+  return tmdbKeyFromEnv().length > 0;
+}
+async function resolveTmdbApiKey(db2) {
+  const env = tmdbKeyFromEnv();
+  if (env) return env;
+  const rows = await db2.select().from(settings).where(eq(settings.id, "default"));
+  return rows[0]?.tmdbApiKey?.trim() ?? "";
+}
+async function tmdbIsConfigured(db2) {
+  return (await resolveTmdbApiKey(db2)).length > 0;
+}
+
+// server/tmdb.ts
+var API = "https://api.themoviedb.org/3";
+async function tmdb(apiKey, path, params = "") {
+  const joiner = path.includes("?") || params.startsWith("?") ? "&" : "?";
+  const url = `${API}${path}${joiner}api_key=${encodeURIComponent(apiKey)}${params ? `&${params}` : ""}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(res.status === 401 ? "TMDB API key looks invalid." : `TMDB request failed (${res.status})`);
+  }
+  return res.json();
+}
+var certCache = /* @__PURE__ */ new Map();
+async function getCertification(apiKey, tmdbId) {
+  if (certCache.has(tmdbId)) return certCache.get(tmdbId) ?? null;
+  const data = await tmdb(apiKey, `/movie/${tmdbId}/release_dates`);
+  const us = data.results.find((r) => r.iso_3166_1 === "US");
+  const cert = us?.release_dates.map((d) => d.certification.trim()).find((value) => value.length > 0) ?? null;
+  certCache.set(tmdbId, cert);
+  return cert;
+}
+async function searchMovies(apiKey, query) {
+  const data = await tmdb(
+    apiKey,
+    "/search/movie",
+    `query=${encodeURIComponent(query)}&include_adult=false&language=en-US`
+  );
+  const top = data.results.filter((r) => !r.adult).slice(0, 8);
+  const rated = await Promise.all(
+    top.map(async (movie) => {
+      const certification = await getCertification(apiKey, movie.id).catch(() => null);
+      return {
+        id: movie.id,
+        title: movie.title,
+        originalTitle: movie.original_title,
+        year: movie.release_date?.slice(0, 4) ?? "",
+        posterPath: movie.poster_path,
+        overview: movie.overview,
+        certification
+      };
+    })
+  );
+  return rated.filter((movie) => !isBlockedRating(movie.certification));
+}
+async function getKeywords(apiKey, tmdbId) {
+  const data = await tmdb(apiKey, `/movie/${tmdbId}/keywords`);
+  return data.keywords.map((k) => k.name);
+}
+function mapProviders(list) {
+  if (!list) return [];
+  const seen = /* @__PURE__ */ new Set();
+  return list.filter((p) => {
+    if (seen.has(p.provider_id)) return false;
+    seen.add(p.provider_id);
+    return true;
+  }).map((p) => ({
+    id: p.provider_id,
+    name: p.provider_name,
+    logoPath: p.logo_path
+  }));
+}
+async function getWatchProviders(apiKey, tmdbId, region) {
+  const data = await tmdb(apiKey, `/movie/${tmdbId}/watch/providers`);
+  const country = data.results[region.toUpperCase()];
+  return {
+    link: country?.link ?? null,
+    stream: mapProviders(country?.flatrate),
+    rent: mapProviders(country?.rent),
+    buy: mapProviders(country?.buy)
+  };
+}
+async function getMovieDetails(apiKey, tmdbId, region) {
+  const [keywords, watchProviders] = await Promise.all([
+    getKeywords(apiKey, tmdbId),
+    getWatchProviders(apiKey, tmdbId, region)
+  ]);
+  return { keywords, watchProviders };
+}
+
 // server/app.ts
 var YEAR_MS = 365 * 24 * 60 * 60 * 1e3;
 var WHEELS = /* @__PURE__ */ new Set(["regular", "halloween", "christmas"]);
@@ -346,16 +442,16 @@ function rowBlocksMovie(row, tmdbId, title, since) {
   return null;
 }
 async function takeOffWheel(db2, wheelId, tmdbId, title) {
-  const entryRows = await db2.select().from(entries).where(eq(entries.wheelId, wheelId));
+  const entryRows = await db2.select().from(entries).where(eq2(entries.wheelId, wheelId));
   const match = entryRows.find((row) => sameMovie(tmdbId, title, row.tmdbId, row.title));
   if (!match) return null;
-  await db2.delete(entries).where(eq(entries.id, match.id));
+  await db2.delete(entries).where(eq2(entries.id, match.id));
   return match.title;
 }
 async function putBackOnWheel(db2, wheelId, tmdbId, title) {
-  const historyRows = await db2.select().from(history).where(eq(history.wheelId, wheelId));
+  const historyRows = await db2.select().from(history).where(eq2(history.wheelId, wheelId));
   const candidates = historyRows.filter((row) => row.wonAt == null && sameMovie(tmdbId, title, row.tmdbId, row.title)).sort((a, b) => b.pickedAt - a.pickedAt);
-  const onWheel = await db2.select().from(entries).where(eq(entries.wheelId, wheelId));
+  const onWheel = await db2.select().from(entries).where(eq2(entries.wheelId, wheelId));
   if (onWheel.some((row) => sameMovie(tmdbId, title, row.tmdbId, row.title))) return null;
   for (const nomination of candidates) {
     const latest = historyRows.filter((row) => row.personId === nomination.personId).sort((a, b) => b.pickedAt - a.pickedAt)[0];
@@ -482,7 +578,7 @@ app.get("/api/state", async (c) => {
   await ensureSchema();
   const db2 = await getDb();
   const [settingRows, peopleRows, entryRows, historyRows] = await Promise.all([
-    db2.select().from(settings).where(eq(settings.id, "default")),
+    db2.select().from(settings).where(eq2(settings.id, "default")),
     db2.select().from(people),
     db2.select().from(entries),
     db2.select().from(history)
@@ -490,7 +586,8 @@ app.get("/api/state", async (c) => {
   const setting = settingRows[0];
   const state = {
     settings: {
-      tmdbApiKey: setting?.tmdbApiKey ?? "",
+      tmdbConfigured: await tmdbIsConfigured(db2),
+      tmdbKeyManagedByServer: tmdbKeyManagedByServer(),
       watchRegion: setting?.watchRegion ?? "US"
     },
     people: peopleRows.map(toPerson).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
@@ -504,11 +601,59 @@ app.put("/api/settings", async (c) => {
   await ensureSchema();
   const body = await c.req.json();
   const db2 = await getDb();
-  await db2.update(settings).set({
-    tmdbApiKey: body.tmdbApiKey ?? "",
+  const patch = {
     watchRegion: (body.watchRegion ?? "US").toUpperCase()
-  }).where(eq(settings.id, "default"));
+  };
+  if (!tmdbKeyManagedByServer()) {
+    const nextKey = body.tmdbApiKey?.trim();
+    if (nextKey) patch.tmdbApiKey = nextKey;
+  }
+  await db2.update(settings).set(patch).where(eq2(settings.id, "default"));
   return c.json({ ok: true });
+});
+app.get("/api/tmdb/search", async (c) => {
+  await ensureSchema();
+  const query = c.req.query("q")?.trim() ?? "";
+  if (query.length < 2) {
+    return c.json({ results: [] });
+  }
+  const db2 = await getDb();
+  const apiKey = await resolveTmdbApiKey(db2);
+  if (!apiKey) {
+    return c.json({ error: "TMDB is not configured on the server.", code: "INCOMPLETE" }, 503);
+  }
+  try {
+    const results = await searchMovies(apiKey, query);
+    return c.json({ results });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "TMDB search failed." },
+      502
+    );
+  }
+});
+app.get("/api/tmdb/movie/:id/details", async (c) => {
+  await ensureSchema();
+  const tmdbId = Number(c.req.param("id"));
+  if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+    return c.json({ error: "Invalid movie id." }, 400);
+  }
+  const db2 = await getDb();
+  const [settingRows] = await Promise.all([db2.select().from(settings).where(eq2(settings.id, "default"))]);
+  const region = (c.req.query("region")?.trim() || settingRows[0]?.watchRegion || "US").toUpperCase();
+  const apiKey = await resolveTmdbApiKey(db2);
+  if (!apiKey) {
+    return c.json({ error: "TMDB is not configured on the server.", code: "INCOMPLETE" }, 503);
+  }
+  try {
+    const details = await getMovieDetails(apiKey, tmdbId, region);
+    return c.json(details);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "TMDB request failed." },
+      502
+    );
+  }
 });
 app.post("/api/people", async (c) => {
   await ensureSchema();
@@ -540,8 +685,8 @@ async function updatePerson(c) {
   if (typeof body.name === "string" && body.name.trim()) patch.name = body.name.trim();
   if (typeof body.color === "string" && body.color.trim()) patch.color = body.color.trim();
   if (!patch.name && !patch.color) fail(400, { error: "Nothing to update." });
-  await db2.update(people).set(patch).where(eq(people.id, id));
-  const rows = await db2.select().from(people).where(eq(people.id, id));
+  await db2.update(people).set(patch).where(eq2(people.id, id));
+  const rows = await db2.select().from(people).where(eq2(people.id, id));
   if (!rows[0]) fail(404, { error: "Person not found.", code: "NOT_FOUND" });
   return c.json(toPerson(rows[0]));
 }
@@ -550,10 +695,10 @@ async function deletePerson(c) {
   const id = personIdFrom(c);
   if (!id) fail(400, { error: "Person id is required." });
   const db2 = await getDb();
-  const rows = await db2.select().from(people).where(eq(people.id, id));
+  const rows = await db2.select().from(people).where(eq2(people.id, id));
   if (!rows[0]) fail(404, { error: "Person not found.", code: "NOT_FOUND" });
-  await db2.delete(entries).where(eq(entries.personId, id));
-  await db2.delete(people).where(eq(people.id, id));
+  await db2.delete(entries).where(eq2(entries.personId, id));
+  await db2.delete(people).where(eq2(people.id, id));
   return c.json({ ok: true });
 }
 app.patch("/api/people", updatePerson);
@@ -571,7 +716,7 @@ app.post("/api/entries", async (c) => {
   }
   const wheelId = parseWheelId(body.wheelId);
   const db2 = await getDb();
-  const personRows = await db2.select().from(people).where(eq(people.id, personId));
+  const personRows = await db2.select().from(people).where(eq2(people.id, personId));
   const person = personRows[0];
   if (!person) fail(404, { error: "Person not found.", code: "NOT_FOUND" });
   if (isBlockedRating(body.certification ?? null)) {
@@ -614,7 +759,7 @@ app.post("/api/entries", async (c) => {
   const historyRows = await db2.select().from(history);
   const cooldown = historyRows.map((row) => ({ row, kind: rowBlocksMovie(row, tmdbId, title, since) })).find((item) => item.kind);
   if (cooldown?.kind) {
-    const picker = (await db2.select().from(people).where(eq(people.id, cooldown.row.personId)))[0];
+    const picker = (await db2.select().from(people).where(eq2(people.id, cooldown.row.personId)))[0];
     const when = cooldown.kind === "watched" ? cooldown.row.wonAt ?? cooldown.row.pickedAt : cooldown.row.pickedAt;
     fail(400, {
       error: cooldown.kind === "watched" ? `${title} was already watched in the last year.` : `${title} was already picked in the last year.`,
@@ -624,7 +769,7 @@ app.post("/api/entries", async (c) => {
     });
   }
   const now = Date.now();
-  const existing = await db2.select().from(entries).where(and(eq(entries.wheelId, wheelId), eq(entries.personId, personId)));
+  const existing = await db2.select().from(entries).where(and(eq2(entries.wheelId, wheelId), eq2(entries.personId, personId)));
   const watchJson = body.watchProviders ? JSON.stringify(body.watchProviders) : null;
   if (existing[0]) {
     await db2.update(entries).set({
@@ -634,7 +779,7 @@ app.post("/api/entries", async (c) => {
       certification: body.certification ?? null,
       watchProviders: watchJson,
       addedAt: now
-    }).where(eq(entries.id, existing[0].id));
+    }).where(eq2(entries.id, existing[0].id));
   } else {
     await db2.insert(entries).values({
       id: newId(),
@@ -668,7 +813,7 @@ app.post("/api/spin", async (c) => {
   const db2 = await getDb();
   const [peopleRows, entryRows] = await Promise.all([
     db2.select().from(people),
-    db2.select().from(entries).where(eq(entries.wheelId, wheelId))
+    db2.select().from(entries).where(eq2(entries.wheelId, wheelId))
   ]);
   if (peopleRows.length === 0) {
     fail(400, { error: "Add at least one person before spinning.", code: "INCOMPLETE" });
@@ -688,15 +833,15 @@ app.post("/api/spin", async (c) => {
   if (!person) fail(404, { error: "Person not found.", code: "NOT_FOUND" });
   const nomination = (await db2.select().from(history).where(
     and(
-      eq(history.tmdbId, winnerRow.tmdbId),
-      eq(history.personId, winnerRow.personId),
-      eq(history.wheelId, wheelId),
+      eq2(history.tmdbId, winnerRow.tmdbId),
+      eq2(history.personId, winnerRow.personId),
+      eq2(history.wheelId, wheelId),
       isNull(history.wonAt)
     )
   )).sort((a, b) => b.pickedAt - a.pickedAt)[0];
   const now = Date.now();
   if (nomination) {
-    await db2.update(history).set({ wonAt: now }).where(eq(history.id, nomination.id));
+    await db2.update(history).set({ wonAt: now }).where(eq2(history.id, nomination.id));
   } else {
     await db2.insert(history).values({
       id: newId(),
@@ -710,7 +855,7 @@ app.post("/api/spin", async (c) => {
       wonAt: now
     });
   }
-  await db2.delete(entries).where(eq(entries.id, winnerRow.id));
+  await db2.delete(entries).where(eq2(entries.id, winnerRow.id));
   const result = {
     entry: toEntry(winnerRow),
     person: toPerson(person)
@@ -726,7 +871,7 @@ async function updateWatched(c) {
   if (!id) fail(400, { error: "History id is required." });
   const body = await c.req.json().catch(() => ({}));
   const db2 = await getDb();
-  const rows = await db2.select().from(history).where(eq(history.id, id));
+  const rows = await db2.select().from(history).where(eq2(history.id, id));
   const row = rows[0];
   if (!row) fail(404, { error: "That night was not found.", code: "NOT_FOUND" });
   if (!row.wonAt) fail(400, { error: "Only a movie the wheel landed on can be changed." });
@@ -777,7 +922,7 @@ async function updateWatched(c) {
       watchedTitle: null,
       watchedPosterPath: null,
       watchedCertification: null
-    }).where(eq(history.id, id));
+    }).where(eq2(history.id, id));
   } else {
     removedTitle = await takeOffWheel(db2, row.wheelId, tmdbId, title);
     await db2.update(history).set({
@@ -785,7 +930,7 @@ async function updateWatched(c) {
       watchedTitle: title,
       watchedPosterPath: posterPath,
       watchedCertification: certification
-    }).where(eq(history.id, id));
+    }).where(eq2(history.id, id));
   }
   return c.json({ ok: true, removedTitle, restoredTitle });
 }

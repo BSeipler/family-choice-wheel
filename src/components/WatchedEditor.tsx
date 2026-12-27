@@ -5,12 +5,12 @@ import { posterUrl, ratingLabel, searchMovies, type SearchMovie } from '../tmdb.
 
 type Props = {
   historyId: string
-  apiKey: string
+  tmdbConfigured: boolean
   onCancel: () => void
   onSaved: (change: WatchedChange) => Promise<void>
 }
 
-export function WatchedEditor({ historyId, apiKey, onCancel, onSaved }: Props) {
+export function WatchedEditor({ historyId, tmdbConfigured, onCancel, onSaved }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchMovie[]>([])
   const [searching, setSearching] = useState(false)
@@ -21,11 +21,11 @@ export function WatchedEditor({ historyId, apiKey, onCancel, onSaved }: Props) {
 
   useEffect(() => {
     const trimmed = query.trim()
-    if (!apiKey || trimmed.length < 2) return
+    if (!tmdbConfigured || trimmed.length < 2) return
     let cancelled = false
     const handle = window.setTimeout(() => {
       setSearching(true)
-      searchMovies(apiKey, trimmed)
+      searchMovies(trimmed)
         .then((movies) => {
           if (!cancelled) setResults(movies)
         })
@@ -40,10 +40,10 @@ export function WatchedEditor({ historyId, apiKey, onCancel, onSaved }: Props) {
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [apiKey, query])
+  }, [tmdbConfigured, query])
 
   const unrated = selected ? isMissingRating(selected.certification) : false
-  const visibleResults = !apiKey || query.trim().length < 2 ? [] : results
+  const visibleResults = !tmdbConfigured || query.trim().length < 2 ? [] : results
 
   async function save() {
     if (!selected) return
@@ -70,7 +70,7 @@ export function WatchedEditor({ historyId, apiKey, onCancel, onSaved }: Props) {
     }
   }
 
-  if (!apiKey) {
+  if (!tmdbConfigured) {
     return <p className="muted">Add a TMDB API key in Family & Settings to search for the movie you watched.</p>
   }
 

@@ -69,7 +69,7 @@ function MemberColor({
 export function SettingsPanel({ people, settings, onChange }: Props) {
   const [name, setName] = useState('')
   const [color, setColor] = useState(COLORS[people.length % COLORS.length])
-  const [apiKey, setApiKey] = useState(settings.tmdbApiKey)
+  const [apiKeyDraft, setApiKeyDraft] = useState('')
   const [region, setRegion] = useState(settings.watchRegion || 'US')
   const [status, setStatus] = useState<string | null>(null)
 
@@ -84,8 +84,16 @@ export function SettingsPanel({ people, settings, onChange }: Props) {
 
   async function onSaveKey(e: FormEvent) {
     e.preventDefault()
-    await saveSettings(apiKey.trim(), region.trim().toUpperCase() || 'US')
-    setStatus('Saved. Movie search will use this key.')
+    const replacingKey = apiKeyDraft.trim().length > 0
+    await saveSettings(region.trim().toUpperCase() || 'US', apiKeyDraft)
+    setApiKeyDraft('')
+    setStatus(
+      settings.tmdbKeyManagedByServer
+        ? 'Saved watch region.'
+        : replacingKey
+          ? 'Saved. Movie search will use the new key.'
+          : 'Saved watch region.',
+    )
     await onChange()
   }
 
@@ -137,16 +145,26 @@ export function SettingsPanel({ people, settings, onChange }: Props) {
           </a>
           . Needed for search, posters, ratings, and streaming links.
         </p>
+        {settings.tmdbConfigured && (
+          <p className="ok">
+            {settings.tmdbKeyManagedByServer
+              ? 'TMDB is configured on the server (TMDB_API_KEY).'
+              : 'A TMDB API key is saved on the server.'}
+          </p>
+        )}
         <form className="stack-form" onSubmit={(e) => void onSaveKey(e)}>
-          <label>
-            API key
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              autoComplete="off"
-            />
-          </label>
+          {!settings.tmdbKeyManagedByServer && (
+            <label>
+              API key
+              <input
+                type="password"
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                placeholder={settings.tmdbConfigured ? 'Enter a new key to replace the saved one' : 'Paste your TMDB key'}
+                autoComplete="off"
+              />
+            </label>
+          )}
           <label>
             Watch region
             <input value={region} onChange={(e) => setRegion(e.target.value)} maxLength={2} />

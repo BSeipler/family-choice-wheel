@@ -207,7 +207,7 @@ export default function App() {
             <PickList people={people} entries={entries} />
             <h2>Add or replace a movie</h2>
             <MovieSearch
-              apiKey={state.settings.tmdbApiKey}
+              tmdbConfigured={state.settings.tmdbConfigured}
               watchRegion={state.settings.watchRegion}
               wheelId={activeWheel}
               people={people}
@@ -227,7 +227,7 @@ export default function App() {
           <HistoryPanel
             history={state.history}
             people={people}
-            apiKey={state.settings.tmdbApiKey}
+            tmdbConfigured={state.settings.tmdbConfigured}
             onChanged={refresh}
           />
         </section>

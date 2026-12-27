@@ -3,10 +3,10 @@ import { isMissingRating } from '../../shared/ratings.ts'
 import { isChristmasMovie, isHalloweenMovie } from '../../shared/theme.ts'
 import type { Person, WheelId } from '../../shared/types.ts'
 import { isApiError, type AddPickInput, addPick } from '../api.ts'
-import { getKeywords, getWatchProviders, posterUrl, ratingLabel, searchMovies, type SearchMovie } from '../tmdb.ts'
+import { getMovieDetails, posterUrl, ratingLabel, searchMovies, type SearchMovie } from '../tmdb.ts'
 
 type Props = {
-  apiKey: string
+  tmdbConfigured: boolean
   watchRegion: string
   wheelId: WheelId
   people: Person[]
@@ -14,7 +14,7 @@ type Props = {
   onAdded: () => Promise<void>
 }
 
-export function MovieSearch({ apiKey, watchRegion, wheelId, people, defaultPersonId, onAdded }: Props) {
+export function MovieSearch({ tmdbConfigured, watchRegion, wheelId, people, defaultPersonId, onAdded }: Props) {
   const [query, setQuery] = useState('')
   const [personId, setPersonId] = useState(defaultPersonId ?? people[0]?.id ?? '')
   const [results, setResults] = useState<SearchMovie[]>([])
@@ -33,34 +33,31 @@ export function MovieSearch({ apiKey, watchRegion, wheelId, people, defaultPerso
   }, [defaultPersonId, people])
 
   useEffect(() => {
-    if (!apiKey || query.trim().length < 2) {
+    if (!tmdbConfigured || query.trim().length < 2) {
       setResults([])
       return
     }
     const handle = window.setTimeout(() => {
       setSearching(true)
-      searchMovies(apiKey, query.trim())
+      searchMovies(query.trim())
         .then(setResults)
         .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Search failed'))
         .finally(() => setSearching(false))
     }, 300)
     return () => window.clearTimeout(handle)
-  }, [apiKey, query])
+  }, [tmdbConfigured, query])
 
   async function choose(movie: SearchMovie) {
-    if (!apiKey) return
+    if (!tmdbConfigured) return
     setSelected(movie)
     setConfirmUnrated(false)
     setConfirmTheme(false)
     setMessage(null)
     setLoadingDetails(true)
     try {
-      const [keys, watch] = await Promise.all([
-        getKeywords(apiKey, movie.id),
-        getWatchProviders(apiKey, movie.id, watchRegion),
-      ])
-      setKeywords(keys)
-      setProviders(watch)
+      const details = await getMovieDetails(movie.id, watchRegion)
+      setKeywords(details.keywords)
+      setProviders(details.watchProviders)
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not load movie details')
     } finally {
@@ -119,7 +116,7 @@ export function MovieSearch({ apiKey, watchRegion, wheelId, people, defaultPerso
     }
   }
 
-  if (!apiKey) {
+  if (!tmdbConfigured) {
     return <p className="muted">Add a TMDB API key in Family & Settings to search for movies.</p>
   }
 
