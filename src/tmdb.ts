@@ -25,7 +25,7 @@ export function providerLogo(path: string | null | undefined): string | null {
 }
 
 export async function searchMovies(query: string): Promise<SearchMovie[]> {
-  const res = await fetch(`/api/tmdb/search?${new URLSearchParams({ q: query })}`)
+  const res = await fetch(`/api/tmdb-search?${new URLSearchParams({ q: query })}`)
   const data = await parseJson<{ results: SearchMovie[] }>(res)
   return data.results
 }
@@ -34,8 +34,8 @@ export async function getMovieDetails(tmdbId: number, region: string): Promise<{
   keywords: string[]
   watchProviders: WatchProviders
 }> {
-  const params = new URLSearchParams({ region: region.toUpperCase() })
-  const res = await fetch(`/api/tmdb/movie/${tmdbId}/details?${params}`)
+  const params = new URLSearchParams({ id: String(tmdbId), region: region.toUpperCase() })
+  const res = await fetch(`/api/tmdb-details?${params}`)
   return parseJson(res)
 }
 

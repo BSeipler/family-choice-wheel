@@ -265,7 +265,8 @@ app.put('/api/settings', async (c) => {
   return c.json({ ok: true })
 })
 
-app.get('/api/tmdb/search', async (c) => {
+// Single segment after /api/ so Vercel delivers these to api/[...path].js (same as /api/login).
+app.get('/api/tmdb-search', async (c) => {
   await ensureSchema()
   const query = c.req.query('q')?.trim() ?? ''
   if (query.length < 2) {
@@ -287,9 +288,9 @@ app.get('/api/tmdb/search', async (c) => {
   }
 })
 
-app.get('/api/tmdb/movie/:id/details', async (c) => {
+app.get('/api/tmdb-details', async (c) => {
   await ensureSchema()
-  const tmdbId = Number(c.req.param('id'))
+  const tmdbId = Number(c.req.query('id'))
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
     return c.json({ error: 'Invalid movie id.' } satisfies ApiErrorBody, 400)
   }

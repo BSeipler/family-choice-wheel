@@ -611,7 +611,7 @@ app.put("/api/settings", async (c) => {
   await db2.update(settings).set(patch).where(eq2(settings.id, "default"));
   return c.json({ ok: true });
 });
-app.get("/api/tmdb/search", async (c) => {
+app.get("/api/tmdb-search", async (c) => {
   await ensureSchema();
   const query = c.req.query("q")?.trim() ?? "";
   if (query.length < 2) {
@@ -632,9 +632,9 @@ app.get("/api/tmdb/search", async (c) => {
     );
   }
 });
-app.get("/api/tmdb/movie/:id/details", async (c) => {
+app.get("/api/tmdb-details", async (c) => {
   await ensureSchema();
-  const tmdbId = Number(c.req.param("id"));
+  const tmdbId = Number(c.req.query("id"));
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
     return c.json({ error: "Invalid movie id." }, 400);
   }
